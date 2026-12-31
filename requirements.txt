@@ -1,0 +1,2 @@
+numpy>=1.24
+# Optional HUD scan with spot.py also needs PyAV (python -m pip install av).
