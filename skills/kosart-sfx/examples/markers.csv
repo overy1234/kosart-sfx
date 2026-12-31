@@ -1,0 +1,11 @@
+at,action,id,pan,db
+0.36,step,step-001,-0.1,-1
+0.69,step,step-002,0.1,0
+1.12,swing,swing-001,-0.25,0
+1.92,heavy,heavy-001,0.23,0
+2.02,parry,parry-001,0,-2
+2.35,skip,,,
+2.75,roll,roll-001,-0.24,-1
+3.74,heavy,heavy-002,-0.12,0
+3.89,hit,hit-001,0.05,0
+3.96,shock,shock-001,0,-3
