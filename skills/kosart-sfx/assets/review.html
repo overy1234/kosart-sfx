@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Kosart SFX · 구간 검토</title>
+<style>
+:root{color-scheme:dark;--base:#101214;--edge:#30353b;--mid:#171a1e;--soft:#a6aeb6;--hot:#ffb653;--white:#f1f2ef}
+*{box-sizing:border-box} body{margin:auto;max-width:1580px;padding:22px 4vw 38px;color:var(--white);background:var(--base);font:15px/1.55 system-ui,"Malgun Gothic",sans-serif}
+header,.controls,nav,.title,.group{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.title{justify-content:space-between}header{border-bottom:1px solid var(--edge);padding-bottom:18px;margin-bottom:26px}
+.logo{font-weight:900;font-size:21px;letter-spacing:-.55px}.logo em{color:var(--hot);font-style:normal}
+.meta,.small{color:var(--soft);font-size:13px}.time,.tag,output{font:14px ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,30%);gap:25px}
+select,button,input{font:inherit;padding:9px 13px;border:1px solid var(--edge);color:inherit;background:var(--mid);border-radius:5px;cursor:pointer}
+button:hover,select:hover{border-color:#949ba2}button[aria-pressed=true],.primary{color:var(--base);background:var(--hot);border-color:var(--hot);font-weight:700}
+button:focus-visible,canvas:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+#picture{display:grid;place-items:center;background:#08090b;overflow:hidden;position:relative;border-radius:5px}
+#picture video{width:100%;aspect-ratio:16/9;max-height:57vh;display:block;background:#07080b}
+#picture audio{width:100%;margin:60px 0} #picture [hidden], [hidden]{display:none!important}
+button,select{font-weight:560;font-size:14px}
+#markers{overflow:auto;max-height:calc(100vh - 285px);min-height:260px;scrollbar-width:thin}
+.row{display:grid;grid-template-columns:87px 1fr auto;gap:10px;align-items:center;width:100%;text-align:left;border:0;border-radius:0;border-bottom:1px solid var(--edge);padding:12px 9px;background:none}
+.row:hover{background:var(--mid)}.row.active{background:#2e251a;box-shadow:inset 3px 0 var(--hot)}
+.time{color:var(--hot);font-size:13px}.label{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+h2{font-size:17px;margin:0;font-weight:680}.controls{margin:12px 0}#find{width:100%;cursor:text}
+#clock{margin-left:auto}.group{gap:6px}.group button{padding:8px 14px}
+canvas{display:block;width:100%;height:76px;background:var(--mid);border-radius:4px;cursor:crosshair}
+#status{padding:7px 0 2px;color:var(--soft);min-height:34px}#decisions{margin-top:16px;border-top:1px solid var(--edge);padding-top:14px}
+#export{margin-left:auto}.meta strong{color:var(--white)}
+#find,#bus{font-size:14px}#bus{max-width:55%}#status:empty{display:none}
+@media(max-width:850px){main{grid-template-columns:1fr}#markers{max-height:340px}body{padding:18px}header{margin-bottom:16px}.row{padding-block:14px}}
+</style>
+<header><div class="logo">KOSART <em>SFX</em></div><div class="meta" id="info"></div></header>
+<main>
+<section>
+<div id="picture"></div>
+<div class="controls">
+<button id="play" class="primary">재생</button><button id="again">구간 재생</button>
+<button id="loop" aria-pressed="false">구간 반복</button>
+<div class="group" id="takes"></div><output id="clock">00:00.000</output>
+</div>
+<canvas id="wave" aria-label="파형에서 재생 위치 선택" role="slider" tabindex="0" aria-valuemin="0"></canvas>
+<div id="status" role="status"></div>
+<nav class="controls"><span class="small">스페이스로 재생하거나 멈추고, 방향키로 0.1초씩 이동합니다.</span></nav>
+<div id="decisions" hidden>
+<div class="title"><h2>선택한 효과음 평가</h2><span class="small" id="now"></span></div>
+<div class="controls"><button data-vote="A">A 선호</button><button data-vote="B">B 선호</button><button data-vote="reject">둘 다 제외</button><button data-vote="">평가 취소</button>
+<button id="export">평가 저장</button></div>
+<div class="small">같은 시점의 두 믹스를 비교합니다. 평가는 고른 항목에만 기록되며, 창을 닫기 전에 JSON으로 저장할 수 있습니다.</div>
+</div>
+</section>
+<aside>
+<div class="title"><h2>효과음 위치 <span id="count" class="small"></span></h2><select id="bus" aria-label="트랙"><option value="">전체 트랙</option></select></div>
+<div class="controls"><input type="search" id="find" placeholder="이름 또는 시간으로 검색" aria-label="효과음 검색"></div>
+<div id="markers"></div>
+</aside>
+</main>
+<script>
+'use strict';
+const edit=/*DATA*/null;
+const $=s=>document.getElementById(s);
+const {takes,events}=edit, duration=takes[0].length;
+let active=0, chosen=events[0], repeat=false, boundary=false, timer=0, raf=0;
+const votes=new Map(), clips=[], quietest=Math.min(...takes.map(d=>d.level));
+const label={step:'발걸음',swing:'휘두르기',heavy:'강공격',hit:'적 피격',hurt:'플레이어 피격',parry:'패링',roll:'구르기',land:'착지',shock:'충격파',signal:'알림',slash:'대검 휘두르기',downward:'내려치기',ring:'지면 충격파','boss-hit':'보스 피격','player-hit':'플레이어 피격',tumble:'구르기',deflect:'패링',encounter:'전투 시작',reset:'재도전',cleared:'처치 여운',landing:'보스 착지',blade:'발도',decisive:'마지막 일격',phase:'페이즈 전환'};
+function fmt(t){const ms=Math.max(0,Math.round(t*1000));return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')}
+function info(){const d=takes[active];$('info').textContent=d.label+'   ·   '+d.level+' LUFS   /   '+d.dbtp+' dBTP   ·   '+fmt(duration)}
+function el(tag,txt,cls){const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;return e}
+const media=()=>clips[active];
+function limits(){return [Math.max(0,chosen[2]-.55),Math.min(duration,chosen[2]+1.05)]}
+function scrub(t){media().currentTime=Math.max(0,Math.min(t,duration));paint()}
+function play(){const m=media();m.play().catch(err=>{if(err.name!=='AbortError')$('status').textContent='이 브라우저에서 파일을 재생할 수 없습니다. 미디어 파일과 경로를 확인하세요.'})}
+function here(){boundary=true;scrub(limits()[0]);play();schedule()}
+function toggle(){if(!media().paused)media().pause();else if(repeat)here();else{boundary=false;play()}}
+function choose(i){
+ const old=media(), t=old.currentTime, playing=!old.paused;
+ old.pause();old.hidden=true;active=i;media().hidden=false;scrub(t);
+ Array.from($('takes').children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ if(playing)play();info();paint()
+}
+for(const [i,take] of takes.entries()){
+ const m=document.createElement(take.video?'video':'audio');
+ m.src=take.src;m.hidden=i!==0;m.controls=true;m.preload='metadata';m.playsInline=true;
+ m.volume=Math.min(1,10**((quietest-take.level)/20));
+ $('picture').append(m);clips.push(m);
+ m.addEventListener('play',()=>{if(i===active){$('play').textContent='일시정지';cancelAnimationFrame(raf);raf=requestAnimationFrame(tick)}});
+ m.addEventListener('pause',()=>{if(i===active){clearTimeout(timer);$('play').textContent='재생';paint()}});
+ m.addEventListener('ended',()=>{if(i===active&&repeat)here()});
+ m.addEventListener('timeupdate',()=>{if(i===active){guard();paint()}});
+ for(const event of ['playing','seeked','ratechange'])m.addEventListener(event,()=>{if(i===active){paint();schedule()}});
+ m.addEventListener('loadedmetadata',()=>{if(i===active)paint()});
+ if(takes.length>1){
+  const b=el('button',take.label);b.setAttribute('aria-pressed',String(!i));b.onclick=()=>choose(i);$('takes').append(b)
+ }
+}
+function guard(){
+ const m=media();if(m.paused||m.seeking||(!repeat&&!boundary))return;
+ const [start,end]=limits();
+ if(m.currentTime>=end-.002){
+  if(repeat){scrub(start);schedule()}
+  else{boundary=false;m.pause();scrub(end)}
+ }
+}
+function schedule(){
+ clearTimeout(timer);const m=media();
+ if(m.paused||(!repeat&&!boundary))return;
+ const left=(limits()[1]-m.currentTime)*1000/Math.max(.1,m.playbackRate);
+ timer=setTimeout(()=>{guard();if(!m.paused&&!m.seeking)schedule()},Math.max(15,left))
+}
+function tick(){
+ guard();paint();if(!media().paused)raf=requestAnimationFrame(tick)
+}
+function paint(){
+ const canvas=$('wave'), ctx=canvas.getContext('2d'), w=canvas.width, h=canvas.height;
+ const now=media().currentTime||0, bins=takes[active].waveform, x=w*now/duration;
+ $('clock').textContent=fmt(now);canvas.setAttribute('aria-valuenow',now.toFixed(2));
+ ctx.clearRect(0,0,w,h);let [a,b]=limits();
+ ctx.fillStyle='rgba(255,182,83,.13)';ctx.fillRect(w*a/duration,0,w*(b-a)/duration,h);
+ for(let i=0;i<bins.length;i++){let u=i*w/bins.length,s=Math.max(1,(h-5)*bins[i]/255);ctx.fillStyle=u<x?'#ffb653':'#71808a';ctx.fillRect(u,(h-s)/2,Math.max(1,w/bins.length*.75),s)}
+ ctx.fillStyle='#fff';ctx.fillRect(x,0,2,h)
+}
+
+function nomenclature(row){const code=row[0].replace(/-\d+$/,'');return label[code]||row[0]}
+function updateSelected(){
+ $('now').textContent=chosen[0]+(votes.has(chosen[0])?'  ·  '+votes.get(chosen[0]):'');
+ for(const b of document.querySelectorAll('[data-vote]'))b.setAttribute('aria-pressed',String(!!b.dataset.vote&&b.dataset.vote===votes.get(chosen[0])));
+ $('status').textContent=fmt(chosen[2])+'   ·   '+nomenclature(chosen)+'   /   '+chosen[1];
+ $('markers').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.id===chosen[0]))
+}
+function list(){
+ const text=$('find').value.toLowerCase(), cat=$('bus').value, anchor=$('markers');
+ anchor.replaceChildren();
+ const match=events.filter(e=>(!cat||e[1]===cat)&&[e[0],e[1],fmt(e[2]),nomenclature(e)].join(' ').toLowerCase().includes(text));
+ $('count').textContent=match.length;
+ const frag=document.createDocumentFragment();
+ for(const row of match){
+  const b=el('button','','row');b.dataset.id=row[0];b.title=row[0];b.append(el('span',fmt(row[2]),'time'),el('span',nomenclature(row),'label'),el('span',votes.get(row[0])||row[1],'small'));
+  b.onclick=()=>{chosen=row;updateSelected();here()};
+  frag.append(b)
+ }
+ anchor.append(frag);if(!match.length)anchor.append(el('p','검색 결과가 없습니다.','small'));updateSelected()
+}
+for(const bus of new Set(events.map(e=>e[1]))){const o=el('option',bus);o.value=bus;$('bus').append(o)}
+$('bus').onchange=list;$('find').oninput=list;$('play').onclick=toggle;$('again').onclick=here;
+$('loop').onclick=()=>{repeat=!repeat;$('loop').setAttribute('aria-pressed',String(repeat));if(repeat)here();else boundary=false};
+$('wave').setAttribute('aria-valuemax',duration);
+$('wave').onclick=e=>{repeat=false;boundary=false;$('loop').setAttribute('aria-pressed','false');scrub(duration*e.offsetX/e.currentTarget.clientWidth)};
+document.addEventListener('keydown',e=>{
+ if(/INPUT|SELECT|VIDEO|AUDIO/.test(e.target.tagName))return;
+ if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();scrub(media().currentTime+(e.key==='ArrowRight' ? .1 : -.1))}
+});
+$('decisions').hidden=takes.length<2;
+for(const b of document.querySelectorAll('[data-vote]'))b.onclick=()=>{
+ const vote=b.dataset.vote;if(vote)votes.set(chosen[0],vote);else votes.delete(chosen[0]);list()
+};
+$('export').onclick=()=>{
+ const data={versions:takes.map(s=>s.label),decisions:[...votes].map(([id,vote])=>({id,vote}))};
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ const a=el('a','');a.href=url;a.download='kosart-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
+};
+function resize(){const c=$('wave'),s=window.devicePixelRatio||1;c.width=Math.round(c.clientWidth*s);c.height=Math.round(c.clientHeight*s);paint()}
+window.addEventListener('resize',resize);list();info();resize()
+</script>
+</html>
