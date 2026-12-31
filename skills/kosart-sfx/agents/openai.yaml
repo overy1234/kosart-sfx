@@ -1,0 +1,4 @@
+interface:
+  display_name: "Kosart SFX"
+  short_description: "게임 영상의 동작과 타격에 맞춰 효과음을 설계하고 편집합니다"
+  default_prompt: "Use $kosart-sfx to spot the swings, contacts and footsteps in my gameplay clip, build a timed SFX mix and export a checked video."
