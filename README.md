@@ -1,35 +1,69 @@
 # Kosart SFX
 
-게임 영상에서 검이 허공을 가르는 순간, 갑옷에 닿는 순간, 패링에 성공한 순간을 따로 표시해 효과음을 편집하는 **Codex 스킬과 로컬 도구**입니다.
+게임에 넣을 **효과음을 만들고 동작별 WAV로 내보내는 Codex 스킬**입니다. 텍스트로 원하는 소리를 설명하거나 직접 녹음한 소리를 재료로 쓸 수 있습니다. 언리얼 엔진에서는 같은 동작의 여러 소리를 하나의 Sound Cue로 묶어 재생할 수 있습니다.
 
-Create, sync and review gameplay sound effects with an editable cue sheet, a local mixer and a Korean A/B player. The examples run offline with Python and FFmpeg.
+Design original game sound effects, export reusable WAV variations and build Unreal Engine Sound Cues. Runs offline with Python and NumPy.
 
-| 하고 싶은 일 | 도구 |
-| --- | --- |
-| 녹화에 소리가 있는지 확인 | `kosart.py probe`가 모든 오디오 트랙을 끝까지 읽고 무음 여부를 표시합니다. |
-| 공격과 피격 시점 찾기 | `spot.py`가 빨간 체력바의 변화를 찾습니다. 장면을 확인하고 CSV에 동작을 적습니다. |
-| 빠르게 효과음 붙이기 | `cues.py`가 10가지 동작에 맞춰 효과음을 겹치고 속도와 음색에 차이를 줍니다. |
-| 음색과 공간감 조절 | JSON에서 직접 녹음한 소리, 접촉 시점, 좌우 이동, 잔향, 트랙별 음량을 조절합니다. |
-| 영상과 분리 음원 만들기 | `kosart.py render`가 MP4, 48 kHz 24비트 WAV, 효과음 배치표, 음량 보고서를 만듭니다. |
-| 장면별로 두 버전 비교 | `review.py`가 파형, 검색, 반복 재생, A/B 선택 저장 기능이 있는 HTML을 만듭니다. |
+> $kosart-sfx 중갑 기사가 휘두르는 대검 소리를 만들어 줘. 허공을 가르는 소리는 묵직하게, 패링은 짧고 날카롭게. 갑옷에 맞는 소리와 돌바닥 발소리도 각각 5개씩 만들어서 언리얼에서 쓸 수 있게 해 줘.
 
-## 1. 설치
+## 어떤 소리를 만들 수 있나요?
 
-Python 3.10 이상과 `ffmpeg`, `ffprobe`가 필요합니다. FFmpeg는 AAC 인코더, `astats` 및 `ebur128` 필터를 지원하는 빌드를 사용하세요. 기본 합성과 편집에는 API 키가 필요 없습니다.
+| 구분 | 기본 동작 | 사용 예 |
+| --- | --- | --- |
+| 검 | `SwordSwing` · `Greatsword` · `Draw` · `Sheathe` | 일반 베기, 대검 강공격, 발도, 납도 |
+| 전투 판정 | `ArmorHit` · `Hurt` · `Parry` | 중갑 명중, 플레이어 피격, 패링 성공 |
+| 움직임 | `StoneStep` · `ArmoredStep` · `Dodge` · `Land` | 돌바닥과 중갑 발소리, 구르기, 착지 |
+| 마법 | `Shockwave` · `FireBurst` | 지면 충격파, 화염 폭발 |
+| UI와 환경 | `UISelect` · `WindLoop` | 메뉴 선택, 반복 재생할 바람 |
+
+15개 기본 동작과 16가지 합성 재료를 제공합니다. 레이어별 재생 속도, 크기, 시작 시점을 바꾸거나 직접 만든 WAV를 섞어 새로운 동작을 설계할 수 있습니다. 영상이나 API 키 없이도 기본 효과음을 만들 수 있습니다.
+
+## 시작하기
+
+Python 3.10 이상을 준비합니다. 저장소를 내려받고 의존성을 설치한 후, 먼저 5가지 동작을 4가지 버전으로 만들어 보세요.
 
 ```sh
 git clone https://github.com/overy1234/kosart-sfx.git
 cd kosart-sfx
 python -m pip install -r requirements.txt
-ffmpeg -version
-ffprobe -version
+python skills/kosart-sfx/scripts/bank.py work/iron --pack Iron --only SwordSwing Greatsword ArmorHit Parry StoneStep --variants 4
 ```
 
-체력바 분석도 사용하려면 `python -m pip install av`로 PyAV를 설치합니다.
+`work/iron/Listen.html`을 열면 소리 20개를 비교할 수 있습니다. 동작을 고르고 번호를 누르거나 **다른 소리**를 눌러 같은 동작의 변형을 들어 보세요. 주황색 세로선은 소리를 맞출 동작의 기준점입니다.
 
-### Codex에서 사용하기
+| 생성 파일 | 용도 |
+| --- | --- |
+| `WAV/` | 게임에 가져갈 48 kHz, 16비트 PCM 효과음. 위치를 갖는 소리는 기본 모노로 생성합니다. |
+| `Listen.html` | 이름 검색, 파형, 재생 기준점, 버전별 비교와 WAV 저장 |
+| `bank.json` | 동작, 큐 이름, 파일별 길이, 채널 수, 기준 샘플 위치, 피크, 체크섬 |
+| `Import_Kosart.py` | UE 에디터에서 실행하는 선택형 Sound Wave 및 Sound Cue 생성 스크립트 |
+| `Unreal.md` | 가져오기와 게임 이벤트 연결 안내 |
 
-저장소의 [skills/kosart-sfx](skills/kosart-sfx) 폴더를 통째로 사용자 스킬 폴더에 복사합니다. Windows PowerShell에서는 저장소 루트에서 다음을 실행합니다. 이미 설치되어 있으면 기존 폴더를 유지합니다.
+기본 세트를 전부 만들려면 `python skills/kosart-sfx/scripts/bank.py work/default`를 실행하세요. 일반 동작 14종은 각 4개, 바람 루프는 1개로 총 57개입니다. 다른 버전을 더 만들 때는 출력 폴더를 새로 지정합니다.
+
+## 언리얼 엔진에 넣기
+
+1. WAV만 필요하면 콘텐츠 브라우저에서 원하는 파일을 가져옵니다.
+2. Sound Cue도 만들려면 **Python Editor Script Plugin**과 **Editor Scripting Utilities**를 켜고 에디터에서 출력 폴더의 `Import_Kosart.py`를 실행합니다. 같은 이름의 대상이 있는 경우 작업 전체를 건너뜁니다.
+3. 위 예제에서는 `/Game/Audio/Kosart/Iron/Waves`와 `/Game/Audio/Kosart/Iron/Cues`에 에셋이 생깁니다. 여러 버전이 있는 큐는 Random 노드로 한 묶음을 모두 재생한 다음 다시 선택합니다.
+4. 휘두르는 소리는 공격 애니메이션에, 갑옷 명중음은 충돌 판정에, 패링음은 패링 성공 분기에 연결합니다. 이렇게 하면 빗나간 공격에서도 칼바람만 납니다.
+
+스크립트는 사운드 에셋만 만듭니다. 게임 로직과 애니메이션 연결은 프로젝트에 맞게 구성하세요. 자세한 설명은 [UE 5.9 적용 가이드](skills/kosart-sfx/references/unreal.md)에 있습니다.
+
+## 내 효과음 설계하기
+
+[대장간 예제](skills/kosart-sfx/examples/forge.json)는 몸통의 둔탁한 충격, 금속성 울림과 짧은 파편 소리를 각기 다른 시점에 겹칩니다.
+
+```sh
+python skills/kosart-sfx/scripts/bank.py --list
+python skills/kosart-sfx/scripts/bank.py work/forge --pack Forge --recipe skills/kosart-sfx/examples/forge.json --seed 71
+```
+
+같은 설정과 시드를 사용하면 같은 환경에서 소리를 재현할 수 있습니다. 직접 녹음한 원본을 사용할 때는 FFmpeg를 추가로 설치하세요. 파일 자르기와 타격 시점 조절은 [효과음 설계 가이드](skills/kosart-sfx/references/bank.md)를 참고하세요.
+
+## Codex 스킬 설치
+
+[skills/kosart-sfx](skills/kosart-sfx) 폴더를 통째로 사용자 스킬 폴더에 복사하세요. Windows PowerShell에서는 저장소 루트에서 아래 명령을 실행합니다.
 
 ```powershell
 $skills = Join-Path $HOME ".codex\skills"
@@ -39,79 +73,23 @@ if (Test-Path -LiteralPath $target) { throw "kosart-sfx 폴더가 이미 있습�
 Copy-Item -LiteralPath ".\skills\kosart-sfx" -Destination $target -Recurse
 ```
 
-Codex를 다시 시작하고 영상 파일을 첨부한 뒤 이렇게 요청해 보세요.
+Codex를 다시 시작한 뒤 `$kosart-sfx`와 함께 장면, 재질, 무게감, 길이, 필요한 버전 수를 알려 주세요. [스킬 지침](skills/kosart-sfx/SKILL.md)도 확인할 수 있습니다.
 
-> $kosart-sfx 이 게임 영상을 보고 발걸음과 구르기, 검을 휘두르는 소리, 명중음과 패링음을 맞춰 줘. 빗나간 공격에는 바람 소리만 넣고 원래 대화는 살려 줘. 편집 영상과 주요 장면을 다시 들을 수 있는 검토 화면을 만들어 줘.
+## 활용 예시 · 플레이 영상에서 소리 확인하기
 
-## 2. 영상 없이 먼저 들어보기
-
-이하 명령은 저장소 루트 기준입니다. [5.3초 결투 예제](skills/kosart-sfx/examples/duel.json)는 걷기, 헛스윙, 금속 충돌과 지면 충격을 합성합니다.
+만든 효과음을 게임 녹화에 배치해 타이밍과 음량을 미리 검토할 수 있습니다. 이 단계에는 FFmpeg와 ffprobe가 필요합니다. 아래 명령은 5.3초 결투를 소리로만 시뮬레이션합니다.
 
 ```sh
 python skills/kosart-sfx/scripts/kosart.py render skills/kosart-sfx/examples/duel.json work/take-a
-python skills/kosart-sfx/scripts/review.py work/take-a work/listen.html
+python skills/kosart-sfx/scripts/review.py work/take-a work/review.html
 ```
 
-`work/listen.html`을 브라우저에서 열고 오른쪽 목록에서 `block`이나 `ground`를 선택합니다. 재생 구간은 기준 시점 앞 0.55초부터 뒤 1.05초까지입니다. 다시 렌더링할 때는 새 폴더 이름을 사용합니다.
+실제 녹화에는 `probe`로 오디오 트랙을 확인하고 [CSV 예제](skills/kosart-sfx/examples/markers.csv)를 편집합니다. `--audio mix`는 선택한 원본 트랙을 더하고, `--audio replace`는 새 믹스만 사용합니다. MP4 호환 영상은 재인코딩 없이 복사합니다. 자세한 순서와 선택형 체력바 분석, 두 버전 비교 방법은 [영상 타임라인 안내](skills/kosart-sfx/references/timeline.md)를 참고하세요.
 
-## 3. 내 게임 영상에 적용하기
-
-`capture.mp4`를 자신의 영상 경로로 바꾸세요. 첫 번째 명령은 오디오 트랙을 검사합니다. 두 번째는 선택 사항입니다. 예시 좌표는 영상에 맞게 바꿔 주세요.
+## 테스트
 
 ```sh
-python skills/kosart-sfx/scripts/kosart.py probe capture.mp4
-python skills/kosart-sfx/scripts/spot.py capture.mp4 candidates.csv --bar player:100,50,380,6 --bar boss:420,992,1080,6
+python -m unittest discover -s tests -v
 ```
 
-`--bar`에는 `이름:x,y,너비,높이`를 원본 픽셀 기준으로 적습니다. 왼쪽부터 빨갛게 채워지는 수평 막대에 맞춰져 있습니다. UI가 숨거나 전투가 다시 시작될 때도 변화가 기록되므로 화면을 확인한 뒤 `action`을 채우세요. 빈칸이나 `skip`은 건너뜁니다.
-
-### 동작을 시간표로 만들기
-
-`candidates.csv`를 복사해 `confirmed.csv`로 편집하거나 [CSV 예제](skills/kosart-sfx/examples/markers.csv)처럼 직접 만드세요. `at`은 초 단위입니다. 검이 휘둘러진 뒤 맞았다면 두 줄에 나눠 적습니다.
-
-```csv
-at,action,id,pan,db
-0.350,step,step-001,-0.1,-1
-1.120,swing,swing-001,0.2,0
-1.210,hit,hit-001,0.2,0
-2.180,heavy,heavy-001,-0.1,-2
-2.290,parry,parry-001,0.0,-1
-```
-
-`step`, `land`, `roll`, `swing`, `heavy`, `hit`, `hurt`, `parry`, `shock`, `signal`을 지원합니다. `pan`은 왼쪽 −1부터 오른쪽 1까지, `db`는 기본 효과음 대비 음량 조절값입니다.
-
-```sh
-python skills/kosart-sfx/scripts/cues.py confirmed.csv edit.json
-python skills/kosart-sfx/scripts/kosart.py render edit.json work/cut-a --video capture.mp4 --audio mix --track 0 --source-db -3
-python skills/kosart-sfx/scripts/review.py work/cut-a work/review.html
-```
-
-- **원래 소리를 유지할 때**는 `--audio mix --track 0`처럼 확인한 트랙 번호를 적습니다. 번호는 0부터 시작합니다. 여러 트랙을 살리려면 미리 동기화해 하나로 합치세요.
-- **무음 영상이거나 원래 소리를 모두 교체할 때**는 `--audio mix --track 0 --source-db -3` 부분을 `--audio replace`로 바꿉니다.
-- **직접 만든 효과음을 쓸 때**는 `edit.json`의 해당 음원을 `{"file":"audio/strike.wav","anchor":0.08}`처럼 바꾸세요. 속도를 바꿔도 파일의 0.08초 지점이 지정한 시점에 오도록 정렬됩니다.
-
-### 결과 확인
-
-`work/cut-a/game.mp4`에는 첫 번째 영상 스트림을 재인코딩 없이 복사하고 새 스테레오 AAC 트랙 하나를 넣습니다. 기존 파일은 따로 보존하세요. 출력에는 다른 오디오, 자막, 챕터가 포함되지 않습니다.
-
-`master.wav`는 전체 음원입니다. `stems/`의 분리 트랙은 잔향까지 한 번씩 합치면 마스터를 재구성할 수 있습니다. `events.json`에는 실제 샘플 위치와 잘린 구간이, `report.json`에는 음량과 인코딩 후 피크가 기록됩니다.
-
-같은 길이의 수정본 `work/cut-b`를 만든 뒤 아래 명령을 실행합니다. HTML은 미디어를 상대 경로로 참조하므로 폴더 구조를 유지하세요. 평가 내역은 페이지를 닫기 전에 저장합니다.
-
-```sh
-python skills/kosart-sfx/scripts/review.py work/cut-a work/compare.html --other work/cut-b --label-a A --label-b B
-```
-
-## 범위와 검증
-
-- 동작 판단은 영상 검토가 필요합니다. 체력바 분석만으로 헛스윙이나 패링 성공을 판정할 수 없습니다.
-- 편집기는 짧은 게임 영상을 기준으로 설계했습니다. 메모리 사용량은 영상 길이와 트랙 수에 따라 늘어납니다. 긴 영상은 장면별로 나누고 잔향을 위한 여유를 두세요.
-- 입력 영상 코덱이 MP4에 담길 수 있어야 합니다. 브라우저에서 재생이 안 되면 로컬 플레이어로 확인하세요. 오디오 전용 결과는 WAV로 검토할 수 있습니다.
-- [스킬 사용 지침](skills/kosart-sfx/SKILL.md)과 [타임라인 규격](skills/kosart-sfx/references/timeline.md)에 세부 옵션을 정리했습니다.
-- `python -m unittest discover -s tests -v`로 재현성, 타이밍, 체력바 변화, 원본 트랙 선택, 영상 보존, 분리 음원 재합성을 검사합니다. 외부 영상이나 음원이 필요 없습니다. FFmpeg와 선택 패키지 PyAV가 없으면 관련 검사는 건너뜁니다.
-
-## 참고한 작업 방식
-
-[yorusd1의 Yoru Game SFX](https://github.com/yorusd1/yoruskills/tree/8ca7a9bc9acf2ba01d8e134403b7aa3eb68a0e2b/skills/yoru-game-sfx)에서 동작을 관찰하고 여러 소리를 비교한 뒤 장면에 맞춰 검토하는 방식을 참고했습니다. Kosart SFX의 스킬 문서, 파이썬 코드, 합성 예제와 검토 화면은 새로 작성했습니다. 원본 스킬 파일과 사용자 녹화물은 포함하지 않았습니다.
-
-원본 저장소의 [라이선스 안내](https://github.com/yorusd1/yoruskills/blob/8ca7a9bc9acf2ba01d8e134403b7aa3eb68a0e2b/LICENSE.md)와 [출처 안내](https://github.com/yorusd1/yoruskills/blob/8ca7a9bc9acf2ba01d8e134403b7aa3eb68a0e2b/SOURCES.md)를 참고하세요. 실제 프로젝트에 추가하는 영상과 효과음은 사용 권한을 확인하세요.
+합성 결과의 재현성, 음량, 변형 구분, 루프 연결, 시간 정렬과 영상 보존을 검사합니다. FFmpeg나 선택 패키지 PyAV가 없으면 해당 검사만 건너뜁니다. 언리얼 에셋 생성은 에디터에서 별도로 확인합니다. 저장소 예제에는 개인 녹화물이나 외부 음원 파일이 들어 있지 않습니다.

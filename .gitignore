@@ -32,6 +32,14 @@ stems/
 !skills/kosart-sfx/examples/*.json
 *.html
 !skills/kosart-sfx/assets/review.html
+!skills/kosart-sfx/assets/bank.html
+*.zip
+*.uasset
+*.uexp
+*.ubulk
+Import_Kosart.py
+Unreal.md
+!skills/kosart-sfx/references/unreal.md
 
 # Development
 __pycache__/

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Kosart SFX · 게임 효과음</title>
+<style>
+:root{color-scheme:dark;--bg:#111415;--line:#303536;--fg:#f0f2ee;--muted:#b0baba;--accent:#ffc274}
+*{box-sizing:border-box}
+body{margin:auto;max-width:1280px;padding:30px 4vw 60px;color:var(--fg);background:var(--bg);font:15px/1.55 system-ui,"Malgun Gothic",sans-serif}
+header,nav,.top,.between,.foot,.bottom{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,.top,.between,.bottom{justify-content:space-between}header{padding-bottom:22px;border-bottom:1px solid var(--line)}
+small,.muted,small span{color:var(--muted);font-size:13px}
+strong{letter-spacing:-.6px;font-size:21px}strong span,.accent{color:var(--accent)}
+h1{font-size:clamp(24px,4vw,38px);line-height:1.2;margin:14px 0 6px;letter-spacing:-.04em}
+code,output{font:13px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+main{display:grid;grid-template-columns:minmax(255px,28%) minmax(0,1fr);gap:36px;margin-top:28px}
+button,input,a{font:inherit;cursor:pointer;border:1px solid var(--line);color:inherit;background:#191e1f;border-radius:5px;padding:10px 15px}
+button:hover,a:hover{background:#272e30;border-color:#87908c}
+button:focus-visible,a:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+input{width:100%;cursor:text}input[type=range]{accent-color:var(--accent);width:100px;cursor:pointer;padding:0}
+#groups{max-height:68vh;min-height:180px;overflow:auto;margin-top:12px;scrollbar-width:thin}
+.row{display:flex;align-items:center;text-align:left;justify-content:space-between;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;width:100%;padding:12px 10px;gap:10px}
+.row[aria-current=true]{background:#30291f;color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+.row div{display:grid;gap:2px;overflow-wrap:anywhere}.row code{font-size:12px;color:var(--muted)}
+a{text-decoration:none;font-size:13px}.top small{letter-spacing:.07em}
+canvas{height:158px;display:block;width:100%;background:#171b1c;cursor:crosshair;margin:24px 0 7px}
+#start{background:var(--accent);border-color:var(--accent);color:#21190e;font-weight:700;min-width:96px}
+#takes{margin-top:20px;gap:7px}#takes button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+.foot{border-top:1px solid var(--line);padding-top:18px;margin-top:28px}
+.foot button{padding:10px 13px}.foot label{display:flex;align-items:center;gap:9px;margin-left:auto}
+.bottom{margin-top:24px}#name{color:#d9e1de}#help{font-size:14px;color:var(--muted)}#error{color:#ffad87}
+@media(max-width:750px){body{padding:16px}main{grid-template-columns:minmax(0,1fr);gap:24px}aside{order:2}#groups{max-height:50vh}canvas{height:99px}.foot label{margin-left:0}}
+</style>
+<header><strong>KOSART <span>SFX</span></strong><div id="summary" class="muted"></div></header>
+<main>
+<aside><input id="search" placeholder="이름이나 동작 검색" type="search" aria-label="효과음 검색"><div id="groups"></div></aside>
+<section>
+<div class="top"><small id="trigger"></small><small id="format"></small></div>
+<h1 id="title"></h1><code id="cue" class="accent"></code>
+<canvas id="wave" role="slider" tabindex="0" aria-label="재생 위치" aria-valuemin="0"></canvas>
+<div class="between"><output id="time"></output><small id="sync"></small></div>
+<div class="foot"><button id="start">재생</button><button id="random">다른 소리</button><label><small>음량</small><input id="gain" type="range" min="0" max="1" step=".01" value=".8"></label></div>
+<nav id="takes" aria-label="버전 고르기"></nav>
+<div class="bottom"><code id="name"></code><a id="save">WAV 저장</a></div>
+<p id="help"></p><p id="error" role="status"></p>
+</section></main>
+<script>
+'use strict';
+const bank=/*BANK*/null;
+const $=id=>document.getElementById(id);
+const groups=bank.events, media=new Audio(), canvas=$('wave');
+const advice={Hit:'공격 대상과 충돌했을 때만 재생합니다.',Damage:'피해가 확정될 때 피해자 위치에서 재생합니다.',Parry:'패링 성공 판정에서만 재생합니다.',Landed:'착지 이벤트에서 재생합니다.',AnimNotify:'애니메이션의 동작 시점에 맞춰 Play Sound 노티파이를 놓습니다.',UI:'메뉴나 버튼을 선택할 때 2D로 재생합니다.',GameplayEvent:'해당 스킬이나 이펙트가 발생한 위치에서 재생합니다.',Ambience:'반복 재생이 설정된 환경음입니다.'};
+let id=0,variant=0,raf=0,bag=[];
+const group=()=>groups[id], file=()=>group().files[variant], seconds=()=>file().samples/bank.rate;
+function button(name,fn){const b=document.createElement('button');b.textContent=name;b.onclick=fn;return b}
+$('summary').textContent=bank.pack+'   /   '+groups.length+'개 동작   ·   '+groups.reduce((s,g)=>s+g.files.length,0)+' WAV   ·   48 kHz   ·   16 bit';
+function list(){
+ const find=$('search').value.trim().toLowerCase(), list=$('groups');list.replaceChildren();
+ groups.forEach((g,i)=>{
+  if(![g.title,g.trigger,g.event,g.cue].join(' ').toLowerCase().includes(find))return;
+  const b=button('',()=>{id=i;bag=[];choose(0,true)}), d=document.createElement('div'), name=document.createElement('code'), n=document.createElement('small');
+  name.textContent=g.event;n.textContent=String(g.files.length).padStart(2,'0');d.append(g.title,name);b.append(d,n);
+  b.className='row';b.dataset.id=i;b.setAttribute('aria-current',String(id===i));list.append(b)
+ });
+ if(!list.children.length)list.textContent='검색 결과가 없습니다.'
+}
+function paint(){
+ const w=canvas.width,h=canvas.height,ctx=canvas.getContext('2d'),v=file(),a=bank.previews[v.file.slice(4)];
+ const now=Math.min(media.currentTime||0,seconds()), pos=now*w/seconds();
+ ctx.clearRect(0,0,w,h);ctx.fillStyle='#3c4546';ctx.fillRect(0,h/2,w,1);
+ for(let i=0;i<a.length;i++){const x=i*w/a.length,y=Math.max(1,(h-14)*a[i]/255);ctx.fillStyle=x<pos?'#ffc274':'#889a9d';ctx.fillRect(x,(h-y)/2,Math.max(1,w/a.length*.68),y)}
+ ctx.fillStyle='#ff9860';ctx.fillRect(w*v.sync_sample/v.samples,0,2,h);
+ ctx.fillStyle='#fafbff';ctx.fillRect(pos,0,1.5,h);
+ $('time').textContent=now.toFixed(3)+' / '+seconds().toFixed(3)+' s';canvas.setAttribute('aria-valuenow',now.toFixed(3))
+}
+function start(){media.play().catch(e=>{if(e.name!=='AbortError')$('error').textContent='WAV 폴더와 Listen.html을 함께 두고 열어 주세요.'})}
+function choose(i,play){
+ media.pause();variant=i;const g=group(),f=file(),lead=Math.round(f.sync_sample*1000/bank.rate);
+ $('error').textContent='';$('trigger').textContent=g.trigger;$('title').textContent=g.title;$('cue').textContent=g.cue;
+ $('format').textContent=(f.channels===1?'MONO':'STEREO')+'  ·  '+f.peak_dbfs+' dBFS';
+ $('sync').textContent=g.loop?'반복 재생':(lead?'동작 '+lead+' ms 전에 재생':'판정 시점에 재생');
+ $('help').textContent=advice[g.trigger]||'';$('name').textContent=f.file.slice(4);
+ $('save').href=f.file;$('save').download=f.file.slice(4);
+ $('groups').querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(Number(b.dataset.id)===id)));
+ $('random').hidden=g.files.length<2;$('takes').replaceChildren();
+ g.files.forEach((v,j)=>{const b=button(String(j+1).padStart(2,'0'),()=>{bag=[];choose(j,true)});b.setAttribute('aria-pressed',String(i===j));$('takes').append(b)});
+ media.src=f.file;media.loop=g.loop;media.volume=Number($('gain').value);canvas.setAttribute('aria-valuemax',seconds());paint();if(play)start()
+}
+function tick(){paint();if(!media.paused)raf=requestAnimationFrame(tick)}
+media.onplay=()=>{cancelAnimationFrame(raf);$('start').textContent='정지';tick()};
+media.onpause=()=>{$('start').textContent='재생';paint()};media.onended=paint;media.onseeked=paint;
+$('search').oninput=list;$('gain').oninput=()=>{media.volume=Number($('gain').value)};
+$('start').onclick=()=>{if(media.paused)start();else{media.pause();media.currentTime=0}};
+$('random').onclick=()=>{
+ if(!bag.length)bag=group().files.map((_,j)=>j).filter(j=>j!==variant);
+ if(bag.length)choose(bag.splice(Math.floor(Math.random()*bag.length),1)[0],true)
+};
+canvas.onclick=e=>{media.currentTime=seconds()*e.offsetX/canvas.clientWidth;paint()};
+canvas.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();media.currentTime=Math.max(0,Math.min(seconds(),media.currentTime+(e.key==='ArrowLeft'?-.05:.05)));paint()}};
+function resize(){const s=window.devicePixelRatio||1;canvas.width=Math.round(s*canvas.clientWidth);canvas.height=Math.round(s*canvas.clientHeight);paint()}
+window.addEventListener('resize',resize);list();choose(0,false);resize()
+</script>
+</html>

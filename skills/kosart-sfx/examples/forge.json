@@ -1,0 +1,27 @@
+{
+  "events": {
+    "Hammer": {
+      "title": "대장간 망치질",
+      "trigger": "Hit",
+      "variants": 5,
+      "peak_db": -6,
+      "layers": [
+        {"src":"impact","db":-3,"rate":[0.88,1.03]},
+        {"src":"steel","db":0,"rate":[0.73,0.94],"delay_ms":2},
+        {"src":"mail","db":-11,"rate":[0.84,1.19],"delay_ms":13},
+        {"src":"grit","db":-13,"rate":[1.12,1.42],"delay_ms":24}
+      ]
+    },
+    "Furnace": {
+      "preset": "FireBurst",
+      "title": "화로 불길",
+      "peak_db": -10,
+      "variants": 3
+    },
+    "IronBoots": {
+      "preset":"ArmoredStep",
+      "title":"쇠 장화",
+      "variants": 6
+    }
+  }
+}
